@@ -1,0 +1,747 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PDF Merger</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #0f1117;
+      --surface: #1a1d27;
+      --surface2: #232637;
+      --border: #2e3245;
+      --accent: #6c63ff;
+      --accent-hover: #8b84ff;
+      --accent-light: rgba(108,99,255,0.12);
+      --text: #e8eaf0;
+      --text-muted: #8b8fa8;
+      --success: #34d399;
+      --error: #f87171;
+      --warning: #fbbf24;
+      --drag-over: rgba(108,99,255,0.18);
+      --radius: 12px;
+      --radius-sm: 8px;
+      --shadow: 0 4px 24px rgba(0,0,0,0.4);
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 40px 16px 80px;
+    }
+
+    header {
+      text-align: center;
+      margin-bottom: 40px;
+    }
+    header h1 {
+      font-size: 2rem;
+      font-weight: 700;
+      letter-spacing: -0.5px;
+      background: linear-gradient(135deg, #6c63ff, #a78bfa);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+    header p {
+      color: var(--text-muted);
+      margin-top: 8px;
+      font-size: 0.95rem;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 28px;
+      width: 100%;
+      max-width: 680px;
+      box-shadow: var(--shadow);
+    }
+
+    /* ---- Drop Zone ---- */
+    #drop-zone {
+      border: 2px dashed var(--border);
+      border-radius: var(--radius);
+      padding: 48px 24px;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.2s, background 0.2s;
+      position: relative;
+    }
+    #drop-zone:hover, #drop-zone.drag-over {
+      border-color: var(--accent);
+      background: var(--drag-over);
+    }
+    #drop-zone input[type="file"] {
+      position: absolute;
+      inset: 0;
+      opacity: 0;
+      cursor: pointer;
+      width: 100%;
+      height: 100%;
+    }
+    .drop-icon {
+      font-size: 2.5rem;
+      margin-bottom: 12px;
+      display: block;
+    }
+    #drop-zone h3 {
+      font-size: 1.05rem;
+      font-weight: 600;
+      margin-bottom: 6px;
+    }
+    #drop-zone p {
+      color: var(--text-muted);
+      font-size: 0.875rem;
+    }
+    #drop-zone .browse-link {
+      color: var(--accent);
+      text-decoration: underline;
+      cursor: pointer;
+    }
+
+    /* ---- File List ---- */
+    #file-section {
+      margin-top: 24px;
+      display: none;
+    }
+    #file-section.visible { display: block; }
+
+    .section-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 14px;
+    }
+    .section-header h3 {
+      font-size: 0.9rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+    }
+    .section-header .count-badge {
+      background: var(--accent-light);
+      color: var(--accent);
+      border-radius: 99px;
+      padding: 2px 10px;
+      font-size: 0.8rem;
+      font-weight: 600;
+    }
+
+    #file-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .file-item {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 12px 14px;
+      cursor: grab;
+      transition: border-color 0.15s, box-shadow 0.15s, opacity 0.15s;
+      user-select: none;
+    }
+    .file-item:active { cursor: grabbing; }
+    .file-item.dragging {
+      opacity: 0.4;
+    }
+    .file-item.drag-target {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2px var(--accent-light);
+    }
+
+    .drag-handle {
+      color: var(--text-muted);
+      font-size: 1rem;
+      flex-shrink: 0;
+      cursor: grab;
+    }
+    .file-icon {
+      font-size: 1.3rem;
+      flex-shrink: 0;
+    }
+    .file-info {
+      flex: 1;
+      min-width: 0;
+    }
+    .file-name {
+      font-size: 0.9rem;
+      font-weight: 500;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .file-size {
+      font-size: 0.775rem;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+    .file-order {
+      font-size: 0.75rem;
+      font-weight: 700;
+      color: var(--text-muted);
+      background: var(--border);
+      border-radius: 4px;
+      padding: 2px 7px;
+      flex-shrink: 0;
+    }
+    .remove-btn {
+      background: none;
+      border: none;
+      color: var(--text-muted);
+      cursor: pointer;
+      font-size: 1.1rem;
+      padding: 4px;
+      border-radius: 4px;
+      line-height: 1;
+      flex-shrink: 0;
+      transition: color 0.15s, background 0.15s;
+    }
+    .remove-btn:hover { color: var(--error); background: rgba(248,113,113,0.1); }
+
+    /* ---- Add More ---- */
+    #add-more-wrapper {
+      margin-top: 10px;
+      position: relative;
+    }
+    #add-more-btn {
+      width: 100%;
+      padding: 10px;
+      background: none;
+      border: 1px dashed var(--border);
+      border-radius: var(--radius-sm);
+      color: var(--text-muted);
+      font-size: 0.875rem;
+      cursor: pointer;
+      transition: border-color 0.15s, color 0.15s;
+    }
+    #add-more-btn:hover { border-color: var(--accent); color: var(--accent); }
+    #add-more-input {
+      position: absolute;
+      inset: 0;
+      opacity: 0;
+      cursor: pointer;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* ---- Actions ---- */
+    .actions {
+      display: flex;
+      gap: 10px;
+      margin-top: 20px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 12px 22px;
+      border-radius: var(--radius-sm);
+      border: none;
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s, transform 0.1s, opacity 0.15s;
+    }
+    .btn:active { transform: scale(0.97); }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; transform: none; }
+
+    .btn-primary {
+      background: var(--accent);
+      color: #fff;
+      flex: 1;
+      justify-content: center;
+    }
+    .btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
+
+    .btn-ghost {
+      background: var(--surface2);
+      color: var(--text-muted);
+      border: 1px solid var(--border);
+    }
+    .btn-ghost:hover:not(:disabled) { color: var(--text); border-color: var(--text-muted); }
+
+    /* ---- Loading Spinner ---- */
+    .spinner {
+      width: 16px;
+      height: 16px;
+      border: 2px solid rgba(255,255,255,0.3);
+      border-top-color: #fff;
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+      flex-shrink: 0;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ---- Result / Download ---- */
+    #result-section {
+      margin-top: 20px;
+      display: none;
+    }
+    #result-section.visible { display: block; }
+
+    .result-card {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      background: rgba(52,211,153,0.08);
+      border: 1px solid rgba(52,211,153,0.3);
+      border-radius: var(--radius-sm);
+      padding: 16px 18px;
+    }
+    .result-icon { font-size: 1.8rem; flex-shrink: 0; }
+    .result-info { flex: 1; }
+    .result-info strong { display: block; font-size: 0.9rem; color: var(--success); }
+    .result-info span { font-size: 0.8rem; color: var(--text-muted); }
+    .btn-download {
+      background: var(--success);
+      color: #0a2a1e;
+      font-weight: 700;
+      padding: 10px 18px;
+      border-radius: var(--radius-sm);
+      border: none;
+      cursor: pointer;
+      font-size: 0.85rem;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: background 0.15s;
+      white-space: nowrap;
+    }
+    .btn-download:hover { background: #6ee7b7; }
+
+    /* ---- Error / Notice ---- */
+    .notice {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 12px 16px;
+      border-radius: var(--radius-sm);
+      font-size: 0.875rem;
+      margin-top: 14px;
+    }
+    .notice-error {
+      background: rgba(248,113,113,0.1);
+      border: 1px solid rgba(248,113,113,0.3);
+      color: var(--error);
+    }
+    .notice-warn {
+      background: rgba(251,191,36,0.08);
+      border: 1px solid rgba(251,191,36,0.25);
+      color: var(--warning);
+    }
+    .notice-icon { flex-shrink: 0; font-size: 1rem; margin-top: 1px; }
+    .notice-close {
+      margin-left: auto;
+      background: none;
+      border: none;
+      cursor: pointer;
+      color: inherit;
+      opacity: 0.6;
+      font-size: 1rem;
+      padding: 0 0 0 8px;
+      flex-shrink: 0;
+    }
+    .notice-close:hover { opacity: 1; }
+
+    /* ---- Footer ---- */
+    footer {
+      margin-top: 32px;
+      text-align: center;
+      font-size: 0.78rem;
+      color: var(--text-muted);
+    }
+
+    /* ---- Responsive ---- */
+    @media (max-width: 480px) {
+      .actions { flex-direction: column; }
+      .result-card { flex-wrap: wrap; }
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>📄 PDF Merger</h1>
+  <p>Combine multiple PDFs into one — drag, reorder, merge, download.</p>
+</header>
+
+<div class="card">
+
+  <!-- Drop Zone -->
+  <div id="drop-zone">
+    <input type="file" id="file-input" accept=".pdf,application/pdf" multiple />
+    <span class="drop-icon">📂</span>
+    <h3>Drop PDF files here</h3>
+    <p>or <span class="browse-link">browse to upload</span></p>
+    <p style="margin-top:8px; font-size:0.8rem;">Select 2 or more PDF files &bull; Max 200 MB total</p>
+  </div>
+
+  <!-- Notices -->
+  <div id="notices"></div>
+
+  <!-- File List -->
+  <div id="file-section">
+    <div class="section-header">
+      <h3>Files to merge</h3>
+      <span class="count-badge" id="file-count">0 files</span>
+    </div>
+    <ul id="file-list"></ul>
+    <div id="add-more-wrapper">
+      <button id="add-more-btn">＋ Add more PDFs</button>
+      <input type="file" id="add-more-input" accept=".pdf,application/pdf" multiple />
+    </div>
+  </div>
+
+  <!-- Actions -->
+  <div class="actions" id="actions" style="display:none;">
+    <button class="btn btn-ghost" id="reset-btn">🗑 Reset</button>
+    <button class="btn btn-primary" id="merge-btn">
+      <span id="merge-btn-label">Merge PDFs</span>
+    </button>
+  </div>
+
+  <!-- Result -->
+  <div id="result-section">
+    <div class="result-card">
+      <span class="result-icon">✅</span>
+      <div class="result-info">
+        <strong>Merge complete!</strong>
+        <span id="result-meta"></span>
+      </div>
+      <a id="download-link" class="btn-download" href="#" download="merged.pdf">
+        ⬇ Download
+      </a>
+    </div>
+  </div>
+
+</div>
+
+<footer>Files are processed locally on your machine — nothing is stored or transmitted externally.</footer>
+
+<script>
+// =====================================================================
+// State
+// =====================================================================
+let files = []; // Array of File objects, in merge order
+let mergedBlobUrl = null;
+let dragSrcIndex = null;
+
+// =====================================================================
+// DOM refs
+// =====================================================================
+const dropZone      = document.getElementById('drop-zone');
+const fileInput     = document.getElementById('file-input');
+const addMoreInput  = document.getElementById('add-more-input');
+const fileSection   = document.getElementById('file-section');
+const fileList      = document.getElementById('file-list');
+const fileCountEl   = document.getElementById('file-count');
+const actionsEl     = document.getElementById('actions');
+const mergeBtn      = document.getElementById('merge-btn');
+const mergeBtnLabel = document.getElementById('merge-btn-label');
+const resetBtn      = document.getElementById('reset-btn');
+const resultSection = document.getElementById('result-section');
+const downloadLink  = document.getElementById('download-link');
+const resultMeta    = document.getElementById('result-meta');
+const noticesEl     = document.getElementById('notices');
+
+// =====================================================================
+// File Helpers
+// =====================================================================
+function formatBytes(bytes) {
+  if (bytes < 1024) return bytes + ' B';
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+  return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
+}
+
+function isPdfFile(file) {
+  return file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+}
+
+function addFiles(newFiles) {
+  const invalid = [];
+  const valid = [];
+
+  for (const f of newFiles) {
+    if (!isPdfFile(f)) {
+      invalid.push(f.name);
+    } else {
+      valid.push(f);
+    }
+  }
+
+  if (invalid.length > 0) {
+    showNotice('error', `The following file(s) are not PDFs and were skipped: ${invalid.join(', ')}`);
+  }
+
+  if (valid.length === 0) return;
+
+  files = [...files, ...valid];
+  clearResult();
+  render();
+}
+
+// =====================================================================
+// Render
+// =====================================================================
+function render() {
+  // Show/hide sections
+  if (files.length === 0) {
+    fileSection.classList.remove('visible');
+    actionsEl.style.display = 'none';
+    resultSection.classList.remove('visible');
+    return;
+  }
+
+  fileSection.classList.add('visible');
+  actionsEl.style.display = 'flex';
+
+  fileCountEl.textContent = `${files.length} file${files.length !== 1 ? 's' : ''}`;
+
+  // Build list items
+  fileList.innerHTML = '';
+  files.forEach((file, idx) => {
+    const li = document.createElement('li');
+    li.className = 'file-item';
+    li.draggable = true;
+    li.dataset.index = idx;
+
+    li.innerHTML = `
+      <span class="drag-handle" title="Drag to reorder">⠿</span>
+      <span class="file-icon">📄</span>
+      <div class="file-info">
+        <div class="file-name" title="${escHtml(file.name)}">${escHtml(file.name)}</div>
+        <div class="file-size">${formatBytes(file.size)}</div>
+      </div>
+      <span class="file-order">#${idx + 1}</span>
+      <button class="remove-btn" data-idx="${idx}" title="Remove">✕</button>
+    `;
+
+    // Drag events
+    li.addEventListener('dragstart', onDragStart);
+    li.addEventListener('dragover',  onDragOver);
+    li.addEventListener('dragleave', onDragLeave);
+    li.addEventListener('drop',      onDrop);
+    li.addEventListener('dragend',   onDragEnd);
+
+    // Remove button
+    li.querySelector('.remove-btn').addEventListener('click', (e) => {
+      e.stopPropagation();
+      removeFile(parseInt(e.currentTarget.dataset.idx));
+    });
+
+    fileList.appendChild(li);
+  });
+
+  // Update merge button state
+  mergeBtn.disabled = files.length < 2;
+}
+
+function escHtml(str) {
+  return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+// =====================================================================
+// Remove file
+// =====================================================================
+function removeFile(idx) {
+  files.splice(idx, 1);
+  clearResult();
+  render();
+}
+
+// =====================================================================
+// Reset
+// =====================================================================
+function resetAll() {
+  files = [];
+  clearResult();
+  clearNotices();
+  fileInput.value = '';
+  addMoreInput.value = '';
+  render();
+}
+
+function clearResult() {
+  if (mergedBlobUrl) {
+    URL.revokeObjectURL(mergedBlobUrl);
+    mergedBlobUrl = null;
+  }
+  resultSection.classList.remove('visible');
+  downloadLink.href = '#';
+}
+
+// =====================================================================
+// Notices
+// =====================================================================
+function showNotice(type, message) {
+  const div = document.createElement('div');
+  div.className = `notice notice-${type}`;
+  div.innerHTML = `
+    <span class="notice-icon">${type === 'error' ? '⚠️' : '💡'}</span>
+    <span>${escHtml(message)}</span>
+    <button class="notice-close" title="Dismiss">✕</button>
+  `;
+  div.querySelector('.notice-close').addEventListener('click', () => div.remove());
+  noticesEl.appendChild(div);
+  // Auto-dismiss non-errors after 6s
+  if (type !== 'error') setTimeout(() => div.remove(), 6000);
+}
+
+function clearNotices() {
+  noticesEl.innerHTML = '';
+}
+
+// =====================================================================
+// Drag-and-drop reordering
+// =====================================================================
+function onDragStart(e) {
+  dragSrcIndex = parseInt(e.currentTarget.dataset.index);
+  e.currentTarget.classList.add('dragging');
+  e.dataTransfer.effectAllowed = 'move';
+  e.dataTransfer.setData('text/plain', dragSrcIndex);
+}
+
+function onDragOver(e) {
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'move';
+  const target = e.currentTarget;
+  if (parseInt(target.dataset.index) !== dragSrcIndex) {
+    target.classList.add('drag-target');
+  }
+}
+
+function onDragLeave(e) {
+  e.currentTarget.classList.remove('drag-target');
+}
+
+function onDrop(e) {
+  e.preventDefault();
+  const targetIndex = parseInt(e.currentTarget.dataset.index);
+  e.currentTarget.classList.remove('drag-target');
+  if (dragSrcIndex === null || dragSrcIndex === targetIndex) return;
+
+  // Reorder
+  const moved = files.splice(dragSrcIndex, 1)[0];
+  files.splice(targetIndex, 0, moved);
+  clearResult();
+  render();
+}
+
+function onDragEnd(e) {
+  e.currentTarget.classList.remove('dragging');
+  // Clean up any leftover drag-target classes
+  document.querySelectorAll('.file-item').forEach(el => el.classList.remove('drag-target'));
+  dragSrcIndex = null;
+}
+
+// =====================================================================
+// Drop zone (file drop)
+// =====================================================================
+dropZone.addEventListener('dragenter', (e) => { e.preventDefault(); dropZone.classList.add('drag-over'); });
+dropZone.addEventListener('dragover',  (e) => { e.preventDefault(); dropZone.classList.add('drag-over'); });
+dropZone.addEventListener('dragleave', (e) => {
+  if (!dropZone.contains(e.relatedTarget)) dropZone.classList.remove('drag-over');
+});
+dropZone.addEventListener('drop', (e) => {
+  e.preventDefault();
+  dropZone.classList.remove('drag-over');
+  const dropped = Array.from(e.dataTransfer.files);
+  if (dropped.length) addFiles(dropped);
+});
+
+// File input change
+fileInput.addEventListener('change', () => {
+  if (fileInput.files.length) addFiles(Array.from(fileInput.files));
+  fileInput.value = ''; // reset so same files can be re-added
+});
+
+addMoreInput.addEventListener('change', () => {
+  if (addMoreInput.files.length) addFiles(Array.from(addMoreInput.files));
+  addMoreInput.value = '';
+});
+
+// =====================================================================
+// Merge
+// =====================================================================
+mergeBtn.addEventListener('click', async () => {
+  if (files.length < 2) return;
+
+  clearNotices();
+  clearResult();
+  setMerging(true);
+
+  const formData = new FormData();
+  for (const f of files) {
+    formData.append('files', f, f.name);
+  }
+
+  try {
+    const res = await fetch('/merge', { method: 'POST', body: formData });
+
+    if (!res.ok) {
+      let errMsg = `Server error (${res.status})`;
+      try {
+        const json = await res.json();
+        errMsg = json.detail || errMsg;
+      } catch (_) {}
+      throw new Error(errMsg);
+    }
+
+    const blob = await res.blob();
+    mergedBlobUrl = URL.createObjectURL(blob);
+    downloadLink.href = mergedBlobUrl;
+    downloadLink.download = 'merged.pdf';
+
+    resultMeta.textContent = `${files.length} files merged · ${formatBytes(blob.size)}`;
+    resultSection.classList.add('visible');
+
+    // Auto-trigger download
+    downloadLink.click();
+
+  } catch (err) {
+    showNotice('error', err.message || 'An unexpected error occurred. Please try again.');
+  } finally {
+    setMerging(false);
+  }
+});
+
+function setMerging(active) {
+  mergeBtn.disabled = active;
+  resetBtn.disabled = active;
+  if (active) {
+    mergeBtnLabel.innerHTML = '<span class="spinner"></span> Merging…';
+  } else {
+    mergeBtnLabel.textContent = 'Merge PDFs';
+    mergeBtn.disabled = files.length < 2;
+  }
+}
+
+// =====================================================================
+// Reset button
+// =====================================================================
+resetBtn.addEventListener('click', resetAll);
+
+// =====================================================================
+// Init
+// =====================================================================
+render();
+</script>
+</body>
+</html>
